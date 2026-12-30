@@ -20,7 +20,7 @@
 Built on top of [LOSEHU 0.13.3](https://github.com/losehu/uv-k5-firmware-custom/tree/0.13.3) Chinese standard (`LOSEHU133`) and expanded `H` (`LOSEHU133H`) editions. Adds an accurate bedtime FM broadcast sleep timer and optional low-power shutdown without touching the bootloader, EEPROM layout, RF calibration, or TX limits.
 
 > [!WARNING]
-> **`T2.0` is currently in testing.** Both build targets have passed ARM Unicorn function emulation and peripheral shutdown sequence verification, but **have not yet been verified on physical radios**. This repository hosts source code, tests, and documentation only — no prebuilt binaries or personal calibration/channel dumps are included.
+> **`T2.0` is currently in testing.** Both build targets have passed ARM Unicorn function emulation and peripheral shutdown sequence verification; **UV-K6 (`LOSEHU133H`) has passed initial 15-minute Mode B rough hardware testing** (quiet dark shutdown, normal cold boot via mechanical power knob OFF→ON, channels/fonts/TX-RX intact). **UV-K5 hardware testing, 120-minute timing drift, static sleep current draw, and extended edge cases are still pending.** Source, tests, and docs live in this repo; test binaries are published under [Pre-release](https://github.com/0202be66/quansheng-fm-sleep/releases/tag/T2.0-test1).
 
 ---
 

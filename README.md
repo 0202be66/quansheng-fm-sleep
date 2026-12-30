@@ -20,7 +20,7 @@
 基于 [LOSEHU 0.13.3](https://github.com/losehu/uv-k5-firmware-custom/tree/0.13.3) 中文标准版（`LOSEHU133`）与 H 扩容版（`LOSEHU133H`）二次开发。在不改动 Bootloader、EEPROM 数据布局、射频校准及发射参数的前提下，增加适合睡前收听广播的精准定时与低功耗关断功能。
 
 > [!WARNING]
-> **当前版本 `T2.0` 处于测试阶段。** 两个构建目标均已通过 ARM Unicorn 函数模拟与硬件关断序列校验，**尚未完成真机验收**。仓库仅托管源码、测试与文档，不包含预编译固件或任何个人校准/信道数据。
+> **当前版本 `T2.0` 处于测试阶段。** 两个构建目标均已通过 ARM Unicorn 函数模拟与硬件关断序列校验；**UV-K6（`LOSEHU133H`）已完成 15 分钟模式 B 粗略实机测试**（到点静音熄屏、旋钮关再开正常恢复，信道/字库/收发正常）。**UV-K5 实机测试、120 分钟走时偏差、静态休眠电流及更多边界场景仍待验证。** 仓库仅托管源码、测试与文档，测试固件位于 [Pre-release](https://github.com/0202be66/quansheng-fm-sleep/releases/tag/T2.0-test1)。
 
 ---
 
