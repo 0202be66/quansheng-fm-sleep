@@ -95,7 +95,7 @@ void FUNCTION_Init(void)
 
     gUpdateStatus = true;
 }
-void FUNCTION_Foreground(const FUNCTION_Type_t PreviousFunction) {
+__attribute__((noinline)) void FUNCTION_Foreground(const FUNCTION_Type_t PreviousFunction) {
 #ifdef ENABLE_DTMF_CALLING
     if (gDTMF_ReplyState != DTMF_REPLY_NONE)
         RADIO_PrepareCssTX();
@@ -105,6 +105,12 @@ void FUNCTION_Foreground(const FUNCTION_Type_t PreviousFunction) {
         gVFO_RSSI_bar_level[0] = 0;
         gVFO_RSSI_bar_level[1] = 0;
     } else if (PreviousFunction != FUNCTION_RECEIVE) {
+#if defined(ENABLE_FMRADIO)
+        if (PreviousFunction == FUNCTION_INCOMING && gFmRadioMode && gScreenToDisplay != DISPLAY_FM) {
+            gFM_RestoreCountdown_10ms = fm_restore_countdown_10ms;
+            gUpdateStatus = true;
+        }
+#endif
         return;
     }
 

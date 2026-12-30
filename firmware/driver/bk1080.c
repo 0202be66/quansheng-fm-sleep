@@ -136,7 +136,7 @@ void BK1080_Init(const uint16_t frequency, const bool initialise) {
     } else {    // disable the chip
 
         BK1080_WriteRegister(BK1080_REG_02_POWER_CONFIGURATION,
-                             (1u << 9) | (1u << 6) | (1u << 0)); // 0x0241); // 0000 0010 0100 0001
+                             (1u << 14) | (1u << 9) | (1u << 6) | (1u << 0)); // 0x4241: DMUTE + power down
         GPIO_SetBit(&GPIOB->DATA, GPIOB_PIN_BK1080);
     }
 }
@@ -170,11 +170,12 @@ void BK1080_SetFrequency(uint16_t Frequency) {
 
     // determine which band to use
     for (band = 0; band < ARRAY_SIZE(FM_RADIO_FREQ_BAND_TABLE); band++)
-        if (Frequency >= FM_RADIO_FREQ_BAND_TABLE[band].lower && Frequency < FM_RADIO_FREQ_BAND_TABLE[band].upper)
+        if (Frequency >= FM_RADIO_FREQ_BAND_TABLE[band].lower && Frequency <= FM_RADIO_FREQ_BAND_TABLE[band].upper)
             break;
 
     if (band >= ARRAY_SIZE(FM_RADIO_FREQ_BAND_TABLE)) {
         Frequency = BK1080_freq_lower;
+        band = 3;
     }
 
 //	channel =  (int)Frequency - FM_RADIO_FREQ_BAND_TABLE[band].lower;       // 100kHz channel spacing

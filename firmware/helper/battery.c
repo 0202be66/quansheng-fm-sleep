@@ -15,6 +15,9 @@
  */
 
 #include "battery.h"
+#ifdef ENABLE_FMRADIO
+#include "app/fm.h"
+#endif
 #include "driver/backlight.h"
 #include "driver/st7565.h"
 #include "functions.h"
@@ -135,9 +138,10 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel) {
     }
 
     if (PreviousBatteryLevel != gBatteryDisplayLevel) {
-        if (gBatteryDisplayLevel > 2)
+        if (gBatteryDisplayLevel > 2) {
+            gLowBattery = false;
             gLowBatteryConfirmed = false;
-        else if (gBatteryDisplayLevel < 2) {
+        } else if (gBatteryDisplayLevel < 2) {
             gLowBattery = true;
         } else {
             gLowBattery = false;
@@ -153,7 +157,7 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel) {
     }
 }
 
-void BATTERY_TimeSlice500ms(void) {
+__attribute__((noinline)) void BATTERY_TimeSlice500ms(void) {
     if (!gLowBattery) {
         return;
     }
@@ -204,13 +208,16 @@ void BATTERY_TimeSlice500ms(void) {
     AUDIO_PlaySingleVoice(true);
 #endif
 
+#ifdef ENABLE_FMRADIO
+    if (gFmRadioMode)
+        FM_TurnOff();
+#endif
+
     gReducedService = true;
 
     FUNCTION_Select(FUNCTION_POWER_SAVE);
 
     ST7565_HardwareReset();
 
-    if (gEeprom.BACKLIGHT_TIME < (ARRAY_SIZE(gSubMenu_BACKLIGHT) - 1)) {
-        BACKLIGHT_TurnOff();
-    }
+    BACKLIGHT_TurnOff();
 }

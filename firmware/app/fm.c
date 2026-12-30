@@ -45,7 +45,6 @@ volatile int8_t   gFM_ScanState;
 bool              gFM_AutoScan;
 uint8_t           gFM_ChannelPosition;
 bool              gFM_FoundFrequency;
-bool              gFM_AutoScan;
 uint16_t          gFM_RestoreCountdown_10ms;
 
 
@@ -63,7 +62,7 @@ static void Key_FUNC(KEY_Code_t Key, uint8_t state);
 
 bool FM_CheckValidChannel(uint8_t Channel)
 {
-return (Channel < ARRAY_SIZE(gFM_Channels) && (gFM_Channels[Channel] >= 640 && gFM_Channels[Channel] < 1080));
+return (Channel < ARRAY_SIZE(gFM_Channels) && (gFM_Channels[Channel] >= 640 && gFM_Channels[Channel] <= 1080));
 }
 
 uint8_t FM_FindNextChannel(uint8_t Channel, uint8_t Direction)
@@ -106,35 +105,51 @@ int FM_ConfigureChannelState(void)
 
 // Volatile session setting: no changes to the EEPROM layout.
 uint8_t gFmSleepMinutes;
-static uint8_t sleepPreset, halfSeconds;
+static uint8_t sleepPreset;
+static uint32_t sleepStartTick, sleepLastBusyTick;
+enum { FM_SLEEP_TICKS_PER_MIN = 6000u, FM_SLEEP_IDLE_GRACE_TICKS = 3000u };
+
+static const uint8_t sleepMinutes[] = {0, 15, 30, 60, 90, 120};
 
 static void CycleSleep(void)
 {
-    static const uint8_t minutes[] = {0, 15, 30, 60, 90, 120};
-    if (++sleepPreset == sizeof(minutes))
+    if (++sleepPreset == sizeof(sleepMinutes))
         sleepPreset = 0;
-    gFmSleepMinutes = minutes[sleepPreset];
-    halfSeconds = 120;
+    gFmSleepMinutes = sleepMinutes[sleepPreset];
+    sleepStartTick = sleepLastBusyTick = gGlobalSysTickCounter;
 }
 
 // Called from the main loop, never from the interrupt handler.
-// Keep the last tick pending during a call or a key press.
+// Use elapsed 10 ms ticks (wrap-safe) so coalesced 500 ms flags never drop time.
 bool FM_SleepTick(bool canExit)
 {
-    if (!gFmSleepMinutes || --halfSeconds)
+    if (!gFmSleepMinutes)
         return false;
-    if (gFmSleepMinutes == 1 && !canExit) {
-        halfSeconds = 1;
-        return false;
+    const uint32_t now = gGlobalSysTickCounter;
+    const uint32_t elapsed = now - sleepStartTick;
+    const uint32_t duration = (uint32_t)sleepMinutes[sleepPreset] * FM_SLEEP_TICKS_PER_MIN;
+    if (!canExit || elapsed < duration)
+        sleepLastBusyTick = now;
+    if (elapsed >= duration && canExit &&
+        ((!gAskToSave && !gAskToDelete && !gWasFKeyPressed && !gInputBoxIndex) ||
+         (now - sleepLastBusyTick >= FM_SLEEP_IDLE_GRACE_TICKS)))
+        return true;  // Discard abandoned input/prompt after 30 s idle, never confirm it.
+    const uint8_t left = (elapsed >= duration) ? 1 :
+        (uint8_t)((duration - elapsed + FM_SLEEP_TICKS_PER_MIN - 1u) / FM_SLEEP_TICKS_PER_MIN);
+    if (left != gFmSleepMinutes) {
+        gFmSleepMinutes = left;
+        gUpdateDisplay = true;
     }
-    halfSeconds = 120;
-    gUpdateDisplay = true;
-    return --gFmSleepMinutes == 0;
+    return false;
 }
 
 void FM_TurnOff(void)
 {
     sleepPreset = gFmSleepMinutes = 0;
+    gScheduleFM               = false;
+    gFmPlayCountdown_10ms     = 0;
+    gFM_AutoScan              = false;
+    gFM_FoundFrequency        = false;
     gFmRadioMode              = false;
     gFM_ScanState             = FM_SCAN_OFF;
     gFM_RestoreCountdown_10ms = 0;
@@ -197,6 +212,7 @@ void FM_PlayAndUpdate(void)
 
     if (gFM_AutoScan)
     {
+        gFM_ChannelPosition        = 0;
         gEeprom.FM_IsMrMode        = true;
         gEeprom.FM_SelectedChannel = 0;
     }
@@ -283,6 +299,8 @@ static void Key_DIGITS(KEY_Code_t Key, uint8_t state)
             }
 
             INPUTBOX_Append(Key);
+            if (gInputBoxIndex > 0)
+                gKeyInputCountdown = key_input_timeout_500ms;
 
             gRequestDisplayScreen = DISPLAY_FM;
 
@@ -382,6 +400,10 @@ if (state == BUTTON_EVENT_SHORT || state == BUTTON_EVENT_HELD)
                 break;
 
             case KEY_3:
+                if (gInputBoxIndex || gAskToSave || gAskToDelete || gFM_ScanState != FM_SCAN_OFF) {
+                    gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                    break;
+                }
                 gEeprom.FM_IsMrMode = !gEeprom.FM_IsMrMode;
 
                 if (!FM_ConfigureChannelState())
@@ -426,7 +448,10 @@ static void Key_EXIT(uint8_t state)
         }
         else
         {
-            gInputBox[--gInputBoxIndex] = 10;
+            if (gInputBoxIndex > 0 && gInputBoxIndex <= sizeof(gInputBox))
+                gInputBox[--gInputBoxIndex] = 10;
+            else
+                gInputBoxIndex = 0;
 
             if (gInputBoxIndex)
             {
@@ -476,9 +501,10 @@ static void Key_MENU(uint8_t state)
         {
             if (gAskToSave)
             {
-                gFM_Channels[gFM_ChannelPosition] = gEeprom.FM_FrequencyPlaying;
-        gRequestSaveFM = true;
-
+                if (gFM_ChannelPosition < ARRAY_SIZE(gFM_Channels)) {
+                    gFM_Channels[gFM_ChannelPosition] = gEeprom.FM_FrequencyPlaying;
+                    gRequestSaveFM = true;
+                }
             }
 gAskToSave = !gAskToSave;
         }
@@ -486,7 +512,8 @@ gAskToSave = !gAskToSave;
         {
             if (gAskToDelete)
             {
-                gFM_Channels[gEeprom.FM_SelectedChannel] = 0xFFFF;
+                if (gEeprom.FM_SelectedChannel < ARRAY_SIZE(gFM_Channels))
+                    gFM_Channels[gEeprom.FM_SelectedChannel] = 0xFFFF;
 
                 FM_ConfigureChannelState();
                 BK1080_SetFrequency(gEeprom.FM_FrequencyPlaying);
@@ -507,8 +534,10 @@ gAskToSave = !gAskToSave;
 
         if (gAskToSave)
         {
-            gFM_Channels[gFM_ChannelPosition] = gEeprom.FM_FrequencyPlaying;
-            gRequestSaveFM = true;
+            if (gFM_ChannelPosition < ARRAY_SIZE(gFM_Channels)) {
+                gFM_Channels[gFM_ChannelPosition] = gEeprom.FM_FrequencyPlaying;
+                gRequestSaveFM = true;
+            }
         }
 gAskToSave = !gAskToSave;
     }

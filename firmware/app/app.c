@@ -1301,9 +1301,17 @@ static void ApplyVfoRequest(void)
 static __attribute__((noinline)) void CheckFmSleep(void)
 {
     if (gFmRadioMode && FM_SleepTick(gCurrentFunction == FUNCTION_FOREGROUND &&
-            !gPttIsPressed && gKeyReading1 == KEY_INVALID &&
-            gScreenToDisplay == DISPLAY_FM && !gAskToSave && !gAskToDelete &&
-            !gWasFKeyPressed && !gInputBoxIndex && gFM_ScanState == FM_SCAN_OFF)) {
+            !gPttIsPressed && !gPttDebounceCounter && !gFlagPrepareTX &&
+            gKeyReading0 == KEY_INVALID && gKeyReading1 == KEY_INVALID &&
+            !SerialConfigInProgress() && !gFmRadioCountdown_500ms &&
+            !gFM_RestoreCountdown_10ms && !gReducedService &&
+            gScreenToDisplay == DISPLAY_FM &&
+            (gFM_ScanState == FM_SCAN_OFF || (!gFM_AutoScan && gFM_FoundFrequency)))) {
+        // Discard any abandoned prompt/input state before leaving FM.
+        gAskToSave      = false;
+        gAskToDelete    = false;
+        gWasFKeyPressed = false;
+        gInputBoxIndex  = 0;
         // Use the normal FM exit path, without injecting a keypad event.
         ACTION_FM();
         ApplyVfoRequest();
@@ -1951,6 +1959,16 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld) {
         gVfoConfigureMode = VFO_CONFIGURE_NONE;
         gFlagResetVfos = false;
     }
+
+#ifdef ENABLE_FMRADIO
+    // Keep FM screen on side-key parameter tweaks (e.g. WIDTH / D_DCD) instead of stranding FM on DISPLAY_MAIN.
+    if (gFmRadioMode && gScreenToDisplay == DISPLAY_FM &&
+        (Key == KEY_SIDE1 || Key == KEY_SIDE2) &&
+        gCurrentFunction == FUNCTION_FOREGROUND && !gFlagPrepareTX && !gMonitor &&
+        (gRequestDisplayScreen == DISPLAY_MAIN || gRequestDisplayScreen == DISPLAY_INVALID)) {
+        gRequestDisplayScreen = DISPLAY_FM;
+    }
+#endif
 
     ApplyVfoRequest();
 
