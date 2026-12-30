@@ -6,7 +6,7 @@
 
 [简体中文](README.md) | **English**
 
-[![Build and Emulate](https://github.com/0202be66/quansheng-fm-sleep/actions/workflows/ci.yml/badge.svg?branch=dev/fm-sleep)](https://github.com/0202be66/quansheng-fm-sleep/actions/workflows/ci.yml)
+[![Build and Emulate](https://github.com/0202be66/quansheng-fm-sleep/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0202be66/quansheng-fm-sleep/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-T2.0%20Testing-orange.svg)](CHANGELOG.md)
 [![Targets](https://img.shields.io/badge/targets-UV--K5%20133%20%7C%20UV--K6%20133H-blue.svg)](#build-targets)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
