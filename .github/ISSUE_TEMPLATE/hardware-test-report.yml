@@ -1,0 +1,52 @@
+name: "真机测试反馈 / Hardware Test Report"
+description: "反馈 UV-K5 / UV-K6 的 T2.0 实机测试结果 / Report physical radio test results for T2.0"
+title: "[Test] "
+labels: ["hardware-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢参与真机测试！请**不要**在反馈中上传个人信道或校准数据。
+        Thanks for helping test on real hardware! Please **do not** attach personal channel or calibration dumps.
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: 机型与 EEPROM 容量 / Radio Model & EEPROM
+      options:
+        - "UV-K5 (8 KB / LOSEHU133)"
+        - "UV-K6 (≥ 2 Mbit / 512 KB / LOSEHU133H)"
+        - "其他 / Other"
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: 刷入固件文件名 / Firmware File
+      placeholder: "e.g. K5-133-FM-Sleep-T2.0.bin or K6-133H-FM-Sleep-T2.0.bin"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 已验证项目 / Tested Items
+      options:
+        - label: "开机正常，原有信道、字库与校准未受影响 / Boot, channels, fonts & calibration intact"
+        - label: "短按 8/9 正常输频，108.0 MHz 可调谐保存 / Short-press 8/9 & 108.0 MHz tune/save work"
+        - label: "模式 A（FM xxm）15 分钟到点退出并对讲收发正常 / Mode A 15m standby & TX/RX recovery"
+        - label: "模式 B（SL xxm）15 分钟彻底静音熄屏，旋钮关再开正常恢复 / Mode B 15m deep sleep & knob OFF→ON recovery"
+        - label: "侧键 / 锁键 / 120 分钟长档 / 收发延后退出正常 / Side keys, keypad lock, 120m & deferred exit"
+
+  - type: input
+    id: accuracy_current
+    attributes:
+      label: 走时误差与可选电流实测 / Timing Drift & Current Draw (Optional)
+      placeholder: "e.g. 15m 误差 +2s / 15m drift +2s; 模式 B 电流 / Mode B current: ..."
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 异常现象、爆音情况或改进建议 / Issues, Audio Pop, or Suggestions
+      placeholder: "请描述复现步骤、现象或对交互的建议 / Describe reproduction steps, behavior, or suggestions."
