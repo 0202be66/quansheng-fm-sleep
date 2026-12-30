@@ -1,0 +1,7 @@
+*.o
+*.d
+*.bin
+/firmware/firmware
+/dist/
+__pycache__/
+.venv/

@@ -1,0 +1,2 @@
+firmware/** -text
+*.py text eol=lf
