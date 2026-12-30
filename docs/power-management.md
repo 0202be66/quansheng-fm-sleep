@@ -1,5 +1,9 @@
 # 功耗管理方案（T2.0）
 
+[简体中文 README](../README.md) · [English README](../README_EN.md) · [更新记录](../CHANGELOG.md) · [架构说明](architecture.md) · [测试方案](testing.md) · [刷机恢复](recovery.md)
+
+---
+
 ## 1. 与 F4HWN `SetOff` 的对比分析
 
 基于参考源码（F4HWN v4.3 `ENABLE_FEAT_F4HWN_SLEEP`）：

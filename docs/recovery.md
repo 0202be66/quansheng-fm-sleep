@@ -1,5 +1,9 @@
 # 刷机与恢复指南
 
+[简体中文 README](../README.md) · [English README](../README_EN.md) · [更新记录](../CHANGELOG.md) · [架构说明](architecture.md) · [测试方案](testing.md) · [功耗管理](power-management.md)
+
+---
+
 ## 1. 刷机前必做
 
 1. **确认硬件与固件严格匹配**：

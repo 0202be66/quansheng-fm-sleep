@@ -1,5 +1,9 @@
 # 测试方案与验证边界
 
+[简体中文 README](../README.md) · [English README](../README_EN.md) · [更新记录](../CHANGELOG.md) · [架构说明](architecture.md) · [刷机恢复](recovery.md) · [功耗管理](power-management.md)
+
+---
+
 ## 1. ARM Unicorn 自动化回归测试
 
 运行 `python build.py both` 时，脚本会在打包后自动调用 `firmware/test_fm.py`，在 Unicorn ARM Cortex-M0 模拟器中直接执行编译生成的真实 Thumb 机器码。

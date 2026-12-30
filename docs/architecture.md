@@ -1,5 +1,9 @@
 # 架构说明
 
+[简体中文 README](../README.md) · [English README](../README_EN.md) · [更新记录](../CHANGELOG.md) · [测试方案](testing.md) · [刷机恢复](recovery.md) · [功耗管理](power-management.md)
+
+---
+
 ## 1. 总体原则
 
 - **零 EEPROM 布局变更**：`gFmSleepMinutes`、`gFmSleepDeep`、`sleepPreset`、`sleepStartTick`、`sleepLastBusyTick` 全部位于 `.bss` RAM，重启即归零。

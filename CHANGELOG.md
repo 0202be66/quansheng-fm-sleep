@@ -1,5 +1,9 @@
 # 更新记录
 
+[简体中文 README](README.md) · [English README](README_EN.md) · [架构说明](docs/architecture.md) · [测试方案](docs/testing.md) · [刷机恢复](docs/recovery.md) · [功耗管理](docs/power-management.md)
+
+---
+
 ## T2.0（`dev/fm-sleep` 开发分支，待真机验收）
 
 ### 新增
