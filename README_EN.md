@@ -11,7 +11,7 @@
 [![Targets](https://img.shields.io/badge/targets-UV--K5%20133%20%7C%20UV--K6%20133H-blue.svg)](#build-targets)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
 
-[Usage](#usage) · [Mode Comparison](#mode-comparison) · [Build Targets](#build-targets) · [Local Build](#local-build--test) · [Documentation](#documentation) · [Acknowledgements](#acknowledgements)
+[Usage](#usage) · [Mode Comparison](#mode-comparison) · [Bug Fixes](#bug-fixes-included) · [Build Targets](#build-targets) · [Local Build](#local-build--test) · [Documentation](#documentation) · [Acknowledgements](#acknowledgements)
 
 </div>
 
@@ -58,6 +58,25 @@ Enter **FM radio mode**, stop scanning, exit frequency input, and unlock the key
 
 > [!IMPORTANT]
 > In **Mode A**, the radio **remains powered on** and incoming transmissions may still play audio. In **Mode B**, software voltage monitoring stops once halted; switch the mechanical power knob off for full disconnection or long-term storage.
+
+---
+
+## Bug Fixes Included
+
+During the code audit alongside sleep-timer development, the following confirmed bugs were fixed and covered by ARM Unicorn regression tests:
+
+### Upstream LOSEHU 0.13.3 Fixes
+- **`108.0 MHz` out-of-bounds read & MR preset skip**: Fixed `BK1080_SetFrequency(1080)` using strict `< upper` (which read past the band table and corrupted `SEEK_THRESHOLD`) and updated `FM_CheckValidChannel()` to accept `108.0 MHz`.
+- **FM 20-channel out-of-bounds write (`gFM_Channels[20]`)**: Reset `gFM_ChannelPosition` after auto-scan finishes and added bounds checks for `gFM_ChannelPosition`, `FM_SelectedChannel`, and `gInputBoxIndex`.
+- **Accidental channel deletion via `KEY_3`**: Blocked long-press `3` (VFO↔MR toggle) while input, save/delete prompts, or scanning are active, preventing the wrong channel from being deleted behind a stale `SAVE?` prompt.
+- **Critical low-battery shutdown leaving FM & backlight on**: Called `FM_TurnOff()` and unconditionally turned off the backlight before entering `gReducedService`.
+- **Latched `gLowBattery` flag**: Cleared `gLowBattery` when voltage jumps directly above level 2 (skipping level 2).
+- **FM exit pop & beep unmute order**: Enabled `DMUTE` (`0x4241`) during BK1080 power-down and fixed `AUDIO_PlayBeep()` to unmute BK1080 only when `gEnableSpeaker` is set and before enabling the audio PA.
+
+### Sleep Timer Reliability Fixes (since T1.2)
+- **Eliminated 500 ms tick loss & drift**: Switched to unsigned elapsed differences of the 10 ms `gGlobalSysTickCounter` (wraparound-safe) so blocking beeps/serial traffic never slow down the countdown.
+- **Eliminated permanent stall states**: Fixed side-key tweaks (e.g., default `SIDE2` width / `SIDE1` `D_DCD`), brief `FUNCTION_INCOMING` interrupting the 5 s restore window, locked `M-SCAN` stations, and abandoned input/save/delete prompts from stalling the timer at `1m` forever.
+- **Complete exit guards**: Added checks for PTT debounce, pending TX, serial config, FM restore countdown, and `gReducedService` before expiring.
 
 ---
 
