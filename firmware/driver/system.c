@@ -19,7 +19,7 @@
 #include "system.h"
 #include "systick.h"
 
-void SYSTEM_DelayMs(uint32_t Delay) {
+__attribute__((noinline)) void SYSTEM_DelayMs(uint32_t Delay) {
     SYSTICK_DelayUs(Delay * 1000);
 }
 

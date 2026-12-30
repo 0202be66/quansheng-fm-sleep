@@ -35,7 +35,7 @@ void UI_DisplayFM(void)
     char *pPrintStr = String;
 UI_DisplayClear();
     if (gFmSleepMinutes)
-        sprintf(String, "FM  %um", (unsigned)gFmSleepMinutes);
+        sprintf(String, gFmSleepDeep ? "SL  %um" : "FM  %um", (unsigned)gFmSleepMinutes);
     UI_PrintStringSmall(gFmSleepMinutes ? String : "FM", 0, 127, 0);
 
     if (gAskToSave) {

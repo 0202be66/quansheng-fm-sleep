@@ -24,7 +24,7 @@ uint8_t ADC_GetChannelNumber(ADC_CH_MASK Mask) {
     return __builtin_ctz(Mask);
 }
 
-void ADC_Disable(void) {
+__attribute__((noinline)) void ADC_Disable(void) {
     SARADC_CFG = (SARADC_CFG & ~SARADC_CFG_ADC_EN_MASK) | SARADC_CFG_ADC_EN_BITS_DISABLE;
 }
 

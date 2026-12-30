@@ -1312,6 +1312,10 @@ static __attribute__((noinline)) void CheckFmSleep(void)
         gAskToDelete    = false;
         gWasFKeyPressed = false;
         gInputBoxIndex  = 0;
+        if (gFmSleepDeep) {
+            FM_EnterDeepSleep();
+            return;
+        }
         // Use the normal FM exit path, without injecting a keypad event.
         ACTION_FM();
         ApplyVfoRequest();

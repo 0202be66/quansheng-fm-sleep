@@ -169,6 +169,15 @@ void ST7565_Init(void) {
     ST7565_FillScreen(0x00);
 }
 
+__attribute__((noinline)) void ST7565_ShutDown(void) {
+    SPI_ToggleMasterMode(&SPI0->CR, false);
+    ST7565_WriteByte(ST7565_CMD_DISPLAY_ON_OFF | 0);    // Display OFF (0xAE)
+    ST7565_WriteByte(ST7565_CMD_ALL_PIXEL_ON | 1);      // All Pixel ON (0xA5) -> Sleep/Power-Save
+    ST7565_WriteByte(ST7565_CMD_POWER_CIRCUIT | 0b000); // VB=0 VR=0 VF=0 (0x28)
+    SPI_WaitForUndocumentedTxFifoStatusBit();
+    SPI_ToggleMasterMode(&SPI0->CR, true);
+}
+
 void ST7565_FixInterfGlitch(void) {
     SPI_ToggleMasterMode(&SPI0->CR, false);
     for (uint8_t i = 0; i < ARRAY_SIZE(cmds); i++)

@@ -24,9 +24,21 @@
 #include "app/generic.h"
 #include "audio.h"
 #include "bsp/dp32g030/gpio.h"
+#include "bsp/dp32g030/pwmplus.h"
+#include "bsp/dp32g030/syscon.h"
+#include "driver/adc.h"
+#include "driver/backlight.h"
 #include "driver/bk1080.h"
+#include "driver/bk4819.h"
+#include "driver/bk4819-regs.h"
 #include "driver/eeprom.h"
 #include "driver/gpio.h"
+#include "driver/st7565.h"
+#include "driver/system.h"
+#include "external/CMSIS_5/Device/ARM/ARMCM0/Include/ARMCM0.h"
+#ifdef ENABLE_FLASHLIGHT
+#include "app/flashlight.h"
+#endif
 #include "functions.h"
 #include "misc.h"
 #include "settings.h"
@@ -105,6 +117,7 @@ int FM_ConfigureChannelState(void)
 
 // Volatile session setting: no changes to the EEPROM layout.
 uint8_t gFmSleepMinutes;
+bool    gFmSleepDeep;
 static uint8_t sleepPreset;
 static uint32_t sleepStartTick, sleepLastBusyTick;
 enum { FM_SLEEP_TICKS_PER_MIN = 6000u, FM_SLEEP_IDLE_GRACE_TICKS = 3000u };
@@ -113,8 +126,10 @@ static const uint8_t sleepMinutes[] = {0, 15, 30, 60, 90, 120};
 
 static void CycleSleep(void)
 {
-    if (++sleepPreset == sizeof(sleepMinutes))
+    if (++sleepPreset == sizeof(sleepMinutes)) {
         sleepPreset = 0;
+        gFmSleepDeep = false;
+    }
     gFmSleepMinutes = sleepMinutes[sleepPreset];
     sleepStartTick = sleepLastBusyTick = gGlobalSysTickCounter;
 }
@@ -143,9 +158,61 @@ bool FM_SleepTick(bool canExit)
     return false;
 }
 
+__attribute__((noinline)) void FM_SleepHaltLoop(void)
+{
+    for (;;) {
+        __WFI();
+    }
+}
+
+__attribute__((noinline)) void FM_EnterDeepSleep(void)
+{
+    FM_TurnOff();
+    SYSTEM_DelayMs(10);
+
+    // Quiesce BK4819 cleanly (do not use SetupPowerAmplifier(0,0), which keeps PA_CTL bit 7 set).
+    BK4819_WriteRegister(BK4819_REG_3F, 0x0000);
+    BK4819_WriteRegister(BK4819_REG_02, 0x0000);
+    BK4819_WriteRegister(BK4819_REG_70, 0x0000);
+    BK4819_WriteRegister(BK4819_REG_36, 0x0000);
+    BK4819_WriteRegister(BK4819_REG_33, 0x0000);
+    BK4819_DisableVox();
+    BK4819_Sleep();
+
+#ifdef ENABLE_FLASHLIGHT
+    gFlashLightState = FLASHLIGHT_OFF;
+    GPIO_ClearBit(&GPIOC->DATA, GPIOC_PIN_FLASHLIGHT);
+#endif
+    PWM_PLUS0_CH0_COMP = 0;
+    BACKLIGHT_TurnOff();
+    ST7565_ShutDown();
+
+    gReducedService = true;
+    gCurrentFunction = FUNCTION_POWER_SAVE;
+
+    __disable_irq();
+    SysTick->CTRL = 0;
+    ADC_Disable();
+
+    SYSCON_DEV_CLK_GATE &= ~(
+        SYSCON_DEV_CLK_GATE_UART0_MASK |
+        SYSCON_DEV_CLK_GATE_UART1_MASK |
+        SYSCON_DEV_CLK_GATE_UART2_MASK |
+        SYSCON_DEV_CLK_GATE_SPI0_MASK |
+        SYSCON_DEV_CLK_GATE_SPI1_MASK |
+        SYSCON_DEV_CLK_GATE_PWM_PLUS0_MASK |
+        SYSCON_DEV_CLK_GATE_PWM_PLUS1_MASK |
+        SYSCON_DEV_CLK_GATE_SARADC_MASK |
+        SYSCON_DEV_CLK_GATE_CRC_MASK |
+        SYSCON_DEV_CLK_GATE_AES_MASK);
+
+    FM_SleepHaltLoop();
+}
+
 void FM_TurnOff(void)
 {
     sleepPreset = gFmSleepMinutes = 0;
+    gFmSleepDeep              = false;
     gScheduleFM               = false;
     gFmPlayCountdown_10ms     = 0;
     gFM_AutoScan              = false;
@@ -397,6 +464,16 @@ if (state == BUTTON_EVENT_SHORT || state == BUTTON_EVENT_HELD)
                     CycleSleep();
                 else
                     gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                break;
+
+            case KEY_9:
+                if (plainHold && gFmSleepMinutes && !gInputBoxIndex && !gAskToSave &&
+                    !gAskToDelete && gFM_ScanState == FM_SCAN_OFF) {
+                    gFmSleepDeep = !gFmSleepDeep;
+                    gBeepToPlay = gFmSleepDeep ? BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL : BEEP_1KHZ_60MS_OPTIONAL;
+                } else {
+                    gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                }
                 break;
 
             case KEY_3:

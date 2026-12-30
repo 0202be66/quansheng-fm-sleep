@@ -264,5 +264,78 @@ put16('gFM_RestoreCountdown_10ms', 0)
 call('FUNCTION_Foreground', 3)  # FUNCTION_INCOMING == 3
 assert get16('gFM_RestoreCountdown_10ms') > 0, 'FUNCTION_INCOMING stranded FM on DISPLAY_MAIN'
 
+# --- T2 Deep Sleep (Mode A vs Mode B) Tests ---
+for name in ['BK4819_WriteRegister', 'ST7565_ShutDown', 'ADC_Disable', 'SYSTEM_DelayMs']:
+    if name in syms:
+        a = syms[name]
+        u.hook_add(UC_HOOK_CODE, stub, name, a, a)
+
+def halt_hook(u, addr, size, name):
+    calls.append((name, 0, 0))
+    u.reg_write(UC_ARM_REG_PC, 0xFF00)
+    u.emu_stop()
+
+if 'FM_SleepHaltLoop' in syms:
+    a = syms['FM_SleepHaltLoop']
+    u.hook_add(UC_HOOK_CODE, halt_hook, 'FM_SleepHaltLoop', a, a)
+
+# Map DP32G030 / Cortex-M0 peripheral pages needed for direct register writes in FM_EnterDeepSleep
+u.mem_map(0x40000000, 0x1000)   # SYSCON
+u.mem_map(0x40060000, 0x2000)   # GPIOC
+u.mem_map(0x400B4000, 0x1000)   # PWM_PLUS0
+u.mem_map(0xE000E000, 0x1000)   # SysTick
+
+start()
+key_hold(9)
+assert get('gFmSleepDeep') == 0, 'long 9 must not enable deep sleep when timer is off'
+key8()
+assert get(m) == 15 and get('gFmSleepDeep') == 0
+# Short 9 still enters digit 9 (09x.x), does not toggle deep sleep
+key_tap(9)
+assert get('gInputBoxIndex') == 2 and get('gFmSleepDeep') == 0
+put('gInputBoxIndex', 0)
+# F + hold 9 must not toggle deep sleep
+put('gWasFKeyPressed', 1)
+key_hold(9)
+assert get('gFmSleepDeep') == 0, 'F+9 toggled deep sleep'
+# Long 9 toggles Mode B on/off
+key_hold(9); assert get('gFmSleepDeep') == 1
+key_hold(9); assert get('gFmSleepDeep') == 0
+key_hold(9); assert get('gFmSleepDeep') == 1
+# Duration change preserves Mode B; wrap to 0 resets Mode B
+key8(); assert get(m) == 30 and get('gFmSleepDeep') == 1
+for _ in range(4):
+    key8()
+assert get(m) == 0 and get('gFmSleepDeep') == 0
+# FM_TurnOff resets Mode B
+key8(); key_hold(9); assert get('gFmSleepDeep') == 1
+call('FM_TurnOff'); assert get('gFmSleepDeep') == 0
+
+# Mode B expiry invokes full peripheral shutdown sequence and reaches FM_SleepHaltLoop
+start()
+key8()      # 15m
+key_hold(9) # Mode B
+calls.clear()
+advance(15 * 6000)
+names = [c[0] for c in calls]
+assert 'AUDIO_AudioPathOff' in names, names
+assert ('BK1080_Init', 0, 0) in calls, calls
+assert ('BK4819_WriteRegister', 0x3F, 0) in calls, calls
+assert ('BK4819_WriteRegister', 0x02, 0) in calls, calls
+assert ('BK4819_WriteRegister', 0x70, 0) in calls, calls
+assert ('BK4819_WriteRegister', 0x36, 0) in calls, calls
+assert ('BK4819_WriteRegister', 0x33, 0) in calls, calls
+assert 'BK4819_DisableVox' in names, names
+assert 'BK4819_Sleep' in names, names
+assert 'BACKLIGHT_TurnOff' in names, names
+assert 'ST7565_ShutDown' in names, names
+assert 'ADC_Disable' in names, names
+assert 'FM_SleepHaltLoop' in names, names
+assert 'ApplyVfoRequest' not in names, names
+assert 'GUI_SelectNextDisplay' not in names, names
+assert get('gReducedService') == 1 and get('gFmRadioMode') == 0 and get('gEnableSpeaker') == 0
+assert names.index('AUDIO_AudioPathOff') < names.index('BK1080_Init') < names.index('BK4819_Sleep') < names.index('ST7565_ShutDown') < names.index('FM_SleepHaltLoop'), names
+print('T2 deep sleep (Mode A/B, shutdown order, halt) PASS')
+
 print('T1.2 regression tests PASS')
 print(len(image), len(packed), hashlib.sha256(packed).hexdigest())
