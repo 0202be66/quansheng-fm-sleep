@@ -270,27 +270,28 @@ static void CMD_0514(const uint8_t *pBuffer) {
 
 static uint8_t uartFrameSize;
 
-static __attribute__((noinline)) void CMD_051B(const uint8_t *pBuffer) {
+static void CMD_051B(const uint8_t *pBuffer) {
     const CMD_051B_t *pCmd = (const CMD_051B_t *) pBuffer;
     REPLY_051B_t Reply;
 #ifdef ENABLE_BLOCK
     bool bLocked = false;
 #endif
-    if (pCmd->Timestamp != Timestamp || !pCmd->Size || pCmd->Size > sizeof(Reply.Data.Data))
-        return;
-
-    uint32_t offset = pCmd->Offset;
+    uint32_t offset;
 #if ENABLE_CHINESE_FULL == 4
     if (pCmd->Header.ID != 0x051B) {
         if (uartFrameSize < 14)
             return;
-        offset = (offset << 16) | ((uint32_t)pCmd->ADD[1] << 8) | pCmd->ADD[0];
+        offset = ((uint32_t)pCmd->Offset << 16) | ((uint32_t)pCmd->ADD[1] << 8) | pCmd->ADD[0];
     } else
 #endif
-    if (uartFrameSize < 12)
-        return;
+    {
+        if (uartFrameSize < 12)
+            return;
+        offset = pCmd->Offset;
+    }
 
-    if (offset > UART_EEPROM_LIMIT - pCmd->Size)
+    if (pCmd->Timestamp != Timestamp || !pCmd->Size || pCmd->Size > sizeof(Reply.Data.Data) ||
+        offset > UART_EEPROM_LIMIT - pCmd->Size)
         return;
 
     gSerialConfigCountDown_500ms = 12; // 6 sec
@@ -314,12 +315,14 @@ static __attribute__((noinline)) void CMD_051B(const uint8_t *pBuffer) {
 
 // The DMA frame length is authoritative: extended clients may send a fixed
 // inner Header.Size. UART_DMA_Buffer holds at most 248 payload bytes.
-static __attribute__((noinline)) void CMD_051D(const uint8_t *pBuffer) {
+static void CMD_051D(const uint8_t *pBuffer) {
     const CMD_051D_t *pCmd = (const CMD_051D_t *)pBuffer;
+    if (uartFrameSize < sizeof(*pCmd))
+        return;
     const uint8_t *data = pCmd->Data;
     unsigned left = pCmd->Size;
     uint32_t offset = pCmd->Offset;
-    if (uartFrameSize != sizeof(*pCmd) + left || pCmd->Timestamp != Timestamp)
+    if (uartFrameSize < sizeof(*pCmd) + left || pCmd->Timestamp != Timestamp)
         return;
 
 #if ENABLE_CHINESE_FULL == 4
@@ -537,7 +540,7 @@ __attribute__((noinline)) bool UART_IsCommandAvailable(void) {
     Index = DMA_INDEX(gUART_WriteIndex, 2);
     Size = (UART_DMA_Buffer[DMA_INDEX(Index, 1)] << 8) | UART_DMA_Buffer[Index];
 
-    if ((Size + 8u) > sizeof(UART_DMA_Buffer)) {
+    if (Size < sizeof(Header_t) || (Size + 8u) > sizeof(UART_DMA_Buffer)) {
         gUART_WriteIndex = DmaLength;
         return false;
     }
@@ -593,7 +596,7 @@ static void CMD_0801(const uint8_t *pBuffer)
     }
 #endif
 
-void UART_HandleCommand(void) {
+__attribute__((noinline)) void UART_HandleCommand(void) {
     switch (UART_Command.Header.ID) {
 #if ENABLE_CHINESE_FULL == 4
         case 0x052B://read

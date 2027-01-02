@@ -90,7 +90,7 @@ def test_uart_writes():
         u.mem_write(syms['UART_Command'], packet)
         if 'uartFrameSize' in syms:
             put('uartFrameSize', len(packet) + delta)
-        call('CMD_051D', syms['UART_Command'])
+        call('UART_HandleCommand')
         if not accept:
             assert not events, events
             return
@@ -112,6 +112,7 @@ def test_uart_writes():
                 write(base + 0xe40 + start, bytes(range(length)), extended)
         write(base + 0xe40, b'AB', extended, timestamp=0, accept=False)
         write(base + 0xe40, b'AB', extended, delta=-1, accept=False)
+        write(base + 0xe40, b'AB', extended, delta=2, accept=True)  # CPS trailing padding
         write(base + 0xe40, b'', extended, accept=False)
 
     # EEPROM address limit protection (8 KB K5 / 512 KB K6)
@@ -151,7 +152,7 @@ def test_uart_reads():
                              10 if extended else 8, field, size, 0, 123) + add
         u.mem_write(syms['UART_Command'], packet)
         put('uartFrameSize', len(packet) if frame_size is None else frame_size)
-        call('CMD_051B', syms['UART_Command'])
+        call('UART_HandleCommand')
         if not accept:
             assert not events, events
             return
@@ -162,6 +163,7 @@ def test_uart_reads():
     read_cmd(0x0E40, 0, False, accept=False)
     read_cmd(0x0E40, 129, False, accept=False)
     read_cmd(0x0E40, 8, False, frame_size=11, accept=False)
+    read_cmd(0x0E40, 8, False, frame_size=8, accept=False)
     if b'LOSEHU133H\0' in image:
         read_cmd(0x10E40, 8, True, accept=True)
         read_cmd(0x7FFF8, 8, True, accept=True)
@@ -211,6 +213,13 @@ def test_uart_dma_wrap():
     call('UART_IsCommandAvailable')
     assert u.reg_read(UC_ARM_REG_R0) == 1, 'queued frame 2 rejected'
     assert get('uartFrameSize') == 4, get('uartFrameSize')
+    # 0-byte frame (CRC=0) must be rejected so stale UART_Command.Header.ID cannot replay
+    bad = b'\xAB\xCD\x00\x00\x00\x00\xDC\xBA'
+    u.mem_write(dma_buf, bad)
+    u.mem_write(syms['gUART_WriteIndex'], struct.pack('<H', 0))
+    u.mem_write(0x40001110, struct.pack('<I', len(bad)))
+    call('UART_IsCommandAvailable')
+    assert u.reg_read(UC_ARM_REG_R0) == 0, '0-byte frame must not replay stale command'
     print('UART DMA wraparound PASS')
 
 test_uart_writes()
