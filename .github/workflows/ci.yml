@@ -11,10 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ARM toolchain and make
+      # GCC 14.2 overflows K5 Flash. Match the locally tested xPack release.
+      - name: Install xPack Arm GCC 13.3.1
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi make
+          archive=xpack-arm-none-eabi-gcc-13.3.1-1.1-linux-x64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v13.3.1-1.1/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "006c89337eced277fdf4c1c3bf3aebe55c85e8d52cba8d412009717fb781b959  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/arm-gcc"
+          tar -xzf "$RUNNER_TEMP/$archive" --strip-components=1 -C "$RUNNER_TEMP/arm-gcc"
+          echo "$RUNNER_TEMP/arm-gcc/bin" >> "$GITHUB_PATH"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -26,5 +31,6 @@ jobs:
 
       - name: Build and run ARM Unicorn regression tests (K5 and K6)
         run: |
+          arm-none-eabi-gcc --version
           python build.py both
           sha256sum dist/*.bin

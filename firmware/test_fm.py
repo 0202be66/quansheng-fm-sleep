@@ -343,7 +343,8 @@ for name in ['ST7565_BlitFullScreen', 'EEPROM_ReadBuffer']:
         a = syms[name]
         u.hook_add(UC_HOOK_CODE, stub, name, a, a)
 
-if 'UI_DisplayFM' in syms and 'gFrameBuffer' in syms:
+assert 'UI_DisplayFM' in syms and 'gFrameBuffer' in syms
+def check_fm_display():
     fb = syms['gFrameBuffer']
     for deep, minutes, ask_save in [(0, 0, 0), (0, 15, 0), (1, 120, 0), (0, 30, 1)]:
         start()
@@ -359,10 +360,34 @@ if 'UI_DisplayFM' in syms and 'gFrameBuffer' in syms:
         assert hdr[1] == 0x7E and hdr[17] == 0x7E, 'missing [FM] pill'
         assert all(b == 0x01 for b in div), 'missing header divider'
         if not ask_save:
-            assert any(b & 0x20 for b in dial[4:124]), 'missing analog dial baseline'
+            assert all(b & 0x40 for b in dial[4:125]), 'missing analog dial baseline'
+            assert dial[64] == 0xff, 'missing center pointer'
         if deep and minutes:
             assert hdr[126] == 0x7E, 'missing Mode B SLEEP pill'
-    print('UI_DisplayFM (off, Mode A, Mode B, SAVE prompt) PASS')
+    # settings.h, both build profiles have ENABLE_NOAA=0.
+    playing = syms['gEeprom'] + 14
+    for freq in (640, 985, 986, 999, 1000, 1080):
+        start()
+        u.mem_write(playing, struct.pack('<H', freq))
+        call('UI_DisplayFM')
+        dial = u.mem_read(fb + 4 * 128, 128)
+        for x in range(4, 125):
+            f = freq + x - 64
+            tick = 0
+            if 640 <= f <= 1080 and f % 5 == 0:
+                tick = 0x20 if f % 10 else 0x38
+            if x != 64:
+                assert dial[x] & 0x38 == tick, (freq, x, dial[x])
+        assert [b & 7 for b in dial[62:67]] == [1, 3, 7, 3, 1]
+    for prompt in ('gAskToSave', 'gAskToDelete'):
+        start()
+        put(prompt, 1)
+        call('UI_DisplayFM')
+        assert not any(u.mem_read(fb + 2 * 128, 16)), prompt
+        assert not any(u.mem_read(fb + 4 * 128, 16)), prompt
+    print('UI_DisplayFM (timer, sliding dial, band edges, save/delete) PASS')
+
+check_fm_display()
 
 print('T1.2 regression tests PASS')
 print(len(image), len(packed), hashlib.sha256(packed).hexdigest())

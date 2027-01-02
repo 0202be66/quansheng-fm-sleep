@@ -40,31 +40,27 @@ static void InvertPill(uint8_t xStart, uint8_t xEnd)
 
 static void DrawDial(uint16_t freq)
 {
-    // Scale covers 64.0..108.0 MHz across x = 4..123
-    for (uint8_t x = 4; x <= 123; x++) {
-        uint8_t pat = 0x20;
-        if (((x - 4) & 3u) == 0)
-            pat |= 0x38;
-        gFrameBuffer[4][x] = pat;
+    // One pixel per 100 kHz. Do not draw ticks outside the FM band.
+    uint8_t *dial = gFrameBuffer[4];
+    for (int i = 0; i <= 88; ++i) {
+        int f = 640 + i * 5;
+        int x = 64 + f - freq;
+        if (x < 4 || x > 124)
+            continue;
+        dial[x] = i % 2 ? 0x60 : 0x78;
+        if (i % 8 == 0 && x >= 6 && x <= 122) {
+            char label[4];
+            sprintf(label, "%d", 64 + i / 2);
+            GUI_DisplaySmallest(label, x - (f >= 1000 ? 5 : 3), 41, false, true);
+        }
     }
-    static const uint8_t majorTicks[] = {4, 36, 69, 96, 123};
-    for (unsigned int i = 0; i < sizeof(majorTicks); i++)
-        gFrameBuffer[4][majorTicks[i]] |= 0x3C;
-
-    if (freq < 640)
-        freq = 640;
-    else if (freq > 1080)
-        freq = 1080;
-    const uint8_t pos = (uint8_t)(4 + (((uint32_t)(freq - 640) * 119u) + 220u) / 440u);
-    gFrameBuffer[4][pos - 1] |= 0x03;
-    gFrameBuffer[4][pos]     |= 0x7F;
-    gFrameBuffer[4][pos + 1] |= 0x03;
-
-    GUI_DisplaySmallest("64",  2,   41, false, true);
-    GUI_DisplaySmallest("76",  33,  41, false, true);
-    GUI_DisplaySmallest("88",  66,  41, false, true);
-    GUI_DisplaySmallest("98",  93,  41, false, true);
-    GUI_DisplaySmallest("108", 114, 41, false, true);
+    for (int x = 4; x <= 124; ++x)
+        dial[x] |= 0x40;
+    dial[62] |= 1;
+    dial[63] |= 3;
+    dial[64] = 0xFF;
+    dial[65] |= 3;
+    dial[66] |= 1;
 }
 
 void UI_DisplayFM(void)
@@ -79,13 +75,11 @@ void UI_DisplayFM(void)
     InvertPill(1, 17);
 
     if (gFmSleepMinutes) {
-        sprintf(String, gFmSleepDeep ? "SL %um" : "FM %um", (unsigned)gFmSleepMinutes);
+        sprintf(String, gFmSleepDeep ? "SLEEP %um" : "STBY %um", (unsigned)gFmSleepMinutes);
         const uint8_t x = (uint8_t)(126 - (strlen(String) * 7));
         UI_PrintStringSmall(String, x, 0, 0);
         if (gFmSleepDeep)
             InvertPill((uint8_t)(x - 1), 126);
-    } else {
-        UI_PrintStringSmall("64-108M", 77, 0, 0);
     }
 
     // Line 1: Crisp 1 px divider rule at y = 8
@@ -95,13 +89,13 @@ void UI_DisplayFM(void)
     memset(String, 0, sizeof(String));
     if (gFM_ScanState == FM_SCAN_OFF) {
         if (gEeprom.FM_IsMrMode) {
-            sprintf(String, "MR(CH%02u)", gEeprom.FM_SelectedChannel + 1);
+            sprintf(String, "MR %02u", gEeprom.FM_SelectedChannel + 1);
             pPrintStr = String;
         } else {
             pPrintStr = "VFO";
             for (unsigned int i = 0; i < 20; i++) {
                 if (gEeprom.FM_FrequencyPlaying == gFM_Channels[i]) {
-                    sprintf(String, "VFO(CH%02u)", i + 1);
+                    sprintf(String, "VFO %02u", i + 1);
                     pPrintStr = String;
                     break;
                 }
@@ -115,9 +109,7 @@ void UI_DisplayFM(void)
     }
 
     UI_PrintStringSmall(pPrintStr, 2, 0, 6);
-    if (gFmSleepMinutes)
-        GUI_DisplaySmallest(gFmSleepDeep ? "SLEEP" : "STBY", gFmSleepDeep ? 106 : 110, 50, false, true);
-    else
+    if (!gFmSleepMinutes)
         GUI_DisplaySmallest("8:SLP", 106, 50, false, true);
 
     // Center hero area: Save/Delete/MR prompt OR big frequency + live analog dial
@@ -144,8 +136,8 @@ void UI_DisplayFM(void)
             const char *ascii = INPUTBOX_GetAscii();
             sprintf(String, "%.3s.%.1s", ascii, ascii + 3);
         }
-        UI_DisplayFrequency(String, 18, 2, gInputBoxIndex == 0);
-        UI_PrintStringSmall("MHz", 84, 0, 3);
+        UI_DisplayFrequency(String, 22, 2, gInputBoxIndex == 0);
+        UI_PrintStringSmall("MHz", String[0] == ' ' ? 78 : 84, 0, 3);
         DrawDial(gEeprom.FM_FrequencyPlaying);
     }
 
