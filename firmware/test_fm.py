@@ -63,6 +63,160 @@ def call(n, *args):
     u.emu_start(syms[n] | 1, 0xFF00, count=20000)
     assert u.reg_read(UC_ARM_REG_PC) == 0xFF00, n
 
+def test_uart_writes():
+    # Exercise the linked ARM handler, replacing only peripheral calls and reload.
+    events = []
+    def capture(cpu, addr, size, name):
+        ptr, src, n = [cpu.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)]
+        if name == 'EEPROM_WriteBuffer':
+            events.append((ptr, bytes(cpu.mem_read(src, n))))
+        elif name == 'SendReply':
+            events.append(bytes(cpu.mem_read(ptr, 6)))
+        else:
+            events.append(name)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    hooks = []
+    for name in ('EEPROM_WriteBuffer', 'SETTINGS_InitEEPROM', 'SendReply'):
+        address = syms[name]
+        hooks.append(u.hook_add(UC_HOOK_CODE, capture, name, address, address))
+
+    def write(offset, data, extended=False, timestamp=123, delta=0, accept=True):
+        events.clear()
+        field = offset >> 16 if extended else offset
+        body = struct.pack('<H', offset & 65535) + data if extended else data
+        packet = struct.pack('<HHHBBI', 0x538 if extended else 0x51d,
+                             28 if extended else 8 + len(body), field, len(body), 0, timestamp) + body
+        u.mem_write(syms['UART_Command'], packet)
+        if 'uartFrameSize' in syms:
+            put('uartFrameSize', len(packet) + delta)
+        call('CMD_051D', syms['UART_Command'])
+        if not accept:
+            assert not events, events
+            return
+        assert events[-2:] == ['SETTINGS_InitEEPROM', struct.pack('<HHH', 0x51e, 2, field)], events
+        cursor = offset
+        for address, chunk in events[:-2]:
+            assert address == cursor and 0 < len(chunk) <= 8 - (address % 8), events
+            cursor += len(chunk)
+        assert b''.join(chunk for _, chunk in events[:-2]) == data, (offset, data, events)
+
+    u.mem_write(syms['Timestamp'], struct.pack('<I', 123))
+    write(0xe40, bytes(range(8)))
+    for slot in range(20):
+        write(0xe40 + 2 * slot, struct.pack('<H', 878 + slot))
+    for extended in (False, True) if b'LOSEHU133H\0' in image else (False,):
+        base = 0x10000 if extended else 0
+        for start in range(8):
+            for length in (1, 2, 3, 4, 7, 8, 9, 15, 16, 40, 128):
+                write(base + 0xe40 + start, bytes(range(length)), extended)
+        write(base + 0xe40, b'AB', extended, timestamp=0, accept=False)
+        write(base + 0xe40, b'AB', extended, delta=-1, accept=False)
+        write(base + 0xe40, b'', extended, accept=False)
+
+    # EEPROM address limit protection (8 KB K5 / 512 KB K6)
+    if b'LOSEHU133H\0' in image:
+        write(0x80000, b'A', True, accept=False)
+        write(0x7FFFC, b'ABCDEFGH', True, accept=False)
+        write(0x7FFF8, b'ABCDEFGH', True, accept=True)
+    else:
+        write(0x2000, b'A', False, accept=False)
+        write(0x1FFC, b'ABCDEFGH', False, accept=False)
+        write(0x1FF8, b'ABCDEFGH', False, accept=True)
+
+    for hook in hooks:
+        u.hook_del(hook)
+    print('UART EEPROM writes PASS')
+
+def test_uart_reads():
+    events = []
+    def capture(cpu, addr, size, name):
+        ptr, dst, n = [cpu.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)]
+        if name == 'EEPROM_ReadBuffer':
+            events.append((ptr, n))
+        else:
+            events.append(('SendReply', dst))
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    hooks = []
+    for name in ('EEPROM_ReadBuffer', 'SendReply'):
+        address = syms[name]
+        hooks.append(u.hook_add(UC_HOOK_CODE, capture, name, address, address))
+
+    def read_cmd(offset, size, extended=False, frame_size=None, accept=True):
+        events.clear()
+        field = offset >> 16 if extended else offset
+        add = struct.pack('<H', offset & 0xFFFF) if extended else b''
+        packet = struct.pack('<HHHBBI', 0x52B if extended else 0x51B,
+                             10 if extended else 8, field, size, 0, 123) + add
+        u.mem_write(syms['UART_Command'], packet)
+        put('uartFrameSize', len(packet) if frame_size is None else frame_size)
+        call('CMD_051B', syms['UART_Command'])
+        if not accept:
+            assert not events, events
+            return
+        assert events == [(offset, size), ('SendReply', size + 8)], (offset, size, events)
+
+    u.mem_write(syms['Timestamp'], struct.pack('<I', 123))
+    read_cmd(0x0E40, 8, False, accept=True)
+    read_cmd(0x0E40, 0, False, accept=False)
+    read_cmd(0x0E40, 129, False, accept=False)
+    read_cmd(0x0E40, 8, False, frame_size=11, accept=False)
+    if b'LOSEHU133H\0' in image:
+        read_cmd(0x10E40, 8, True, accept=True)
+        read_cmd(0x7FFF8, 8, True, accept=True)
+        read_cmd(0x7FFFC, 8, True, accept=False)
+        read_cmd(0x80000, 1, True, accept=False)
+        read_cmd(0x10E40, 8, True, frame_size=12, accept=False)
+    else:
+        read_cmd(0x1FF8, 8, False, accept=True)
+        read_cmd(0x1FFC, 8, False, accept=False)
+        read_cmd(0x2000, 1, False, accept=False)
+
+    for hook in hooks:
+        u.hook_del(hook)
+    print('UART EEPROM reads PASS')
+
+def test_uart_dma_wrap():
+    # Verify DMA ring-buffer wraparound extracts frame 1 intact without wiping queued frame 2
+    def frame(cmd_id, body=b''):
+        payload = struct.pack('<HH', cmd_id, len(body)) + body
+        crc = binascii.crc_hqx(payload, 0)
+        return b'\xAB\xCD' + struct.pack('<H', len(payload)) + payload + struct.pack('<H', crc) + b'\xDC\xBA'
+
+    u.mem_map(0x40001000, 0x1000)  # DMA (DMA_CH0->ST at 0x40001110)
+    f1 = frame(0x0514, struct.pack('<I', 0x11223344))
+    f2 = frame(0x0527)
+    ring = bytearray(256)
+    start_idx = 250
+    for i, b in enumerate(f1 + f2):
+        ring[(start_idx + i) % 256] = b
+    dma_buf = syms['UART_DMA_Buffer']
+    u.mem_write(dma_buf, bytes(ring))
+    u.mem_write(syms['gUART_WriteIndex'], struct.pack('<H', start_idx))
+    end_idx = (start_idx + len(f1) + len(f2)) % 256
+    u.mem_write(0x40001110, struct.pack('<I', end_idx))
+
+    call('UART_IsCommandAvailable')
+    assert u.reg_read(UC_ARM_REG_R0) == 1, 'wrapped frame 1 rejected'
+    assert get('uartFrameSize') == 8, get('uartFrameSize')
+    # Frame 1 bytes cleared, frame 2 bytes untouched in ring buffer
+    after = bytes(u.mem_read(dma_buf, 256))
+    for i in range(len(f1)):
+        assert after[(start_idx + i) % 256] == 0, f'frame 1 byte {i} not cleared'
+    for i, b in enumerate(f2):
+        assert after[(start_idx + len(f1) + i) % 256] == b, f'frame 2 byte {i} corrupted'
+    assert int.from_bytes(u.mem_read(syms['gUART_WriteIndex'], 2), 'little') == (start_idx + len(f1)) % 256
+    # Second call extracts queued frame 2 intact
+    call('UART_IsCommandAvailable')
+    assert u.reg_read(UC_ARM_REG_R0) == 1, 'queued frame 2 rejected'
+    assert get('uartFrameSize') == 4, get('uartFrameSize')
+    print('UART DMA wraparound PASS')
+
+test_uart_writes()
+test_uart_reads()
+test_uart_dma_wrap()
+
 def key_hold(k):
     for a, b in [(1, 0), (1, 1), (0, 1)]:
         call('FM_ProcessKeys', k, a, b)

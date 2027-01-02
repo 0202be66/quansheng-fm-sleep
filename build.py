@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "T2.1"
+VERSION = "T2.2"
 FLASH_LIMIT = 60 * 1024  # 61440 bytes (0xF000)
 FLASH_RESERVE = 512  # Minimum unused Flash in the raw image, before packing.
 

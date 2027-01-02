@@ -169,6 +169,7 @@ static const uint8_t Obfuscation[16] =
         };
 
 static union {
+    uint32_t alignment; // command structs contain 32-bit fields
     uint8_t Buffer[256];
     struct {
         Header_t Header;
@@ -261,14 +262,35 @@ static void CMD_0514(const uint8_t *pBuffer) {
     SendVersion();
 }
 
-static void CMD_051B(const uint8_t *pBuffer) {
+#if ENABLE_CHINESE_FULL == 4
+#define UART_EEPROM_LIMIT 0x80000U
+#else
+#define UART_EEPROM_LIMIT 0x2000U
+#endif
+
+static uint8_t uartFrameSize;
+
+static __attribute__((noinline)) void CMD_051B(const uint8_t *pBuffer) {
     const CMD_051B_t *pCmd = (const CMD_051B_t *) pBuffer;
     REPLY_051B_t Reply;
 #ifdef ENABLE_BLOCK
-
     bool bLocked = false;
 #endif
-    if (pCmd->Timestamp != Timestamp)
+    if (pCmd->Timestamp != Timestamp || !pCmd->Size || pCmd->Size > sizeof(Reply.Data.Data))
+        return;
+
+    uint32_t offset = pCmd->Offset;
+#if ENABLE_CHINESE_FULL == 4
+    if (pCmd->Header.ID != 0x051B) {
+        if (uartFrameSize < 14)
+            return;
+        offset = (offset << 16) | ((uint32_t)pCmd->ADD[1] << 8) | pCmd->ADD[0];
+    } else
+#endif
+    if (uartFrameSize < 12)
+        return;
+
+    if (offset > UART_EEPROM_LIMIT - pCmd->Size)
         return;
 
     gSerialConfigCountDown_500ms = 12; // 6 sec
@@ -277,78 +299,67 @@ static void CMD_051B(const uint8_t *pBuffer) {
     gFmRadioCountdown_500ms = fm_radio_countdown_500ms;
 #endif
 
-//    memset(&Reply, 0, sizeof(Reply));
     Reply.Header.ID = 0x051C;
     Reply.Header.Size = pCmd->Size + 4;
     Reply.Data.Offset = pCmd->Offset;
     Reply.Data.Size = pCmd->Size;
 #ifdef ENABLE_BLOCK
-
     if (bHasCustomAesKey)
         bLocked = gIsLocked;
-
     if (!bLocked)
 #endif
-    if (pCmd->Header.ID == 0x051B)
-        EEPROM_ReadBuffer(pCmd->Offset, Reply.Data.Data, pCmd->Size);
-    else
-        EEPROM_ReadBuffer(((pCmd->Offset) << 16) + ((pCmd->ADD[1]) << 8) + (pCmd->ADD[0]), Reply.Data.Data, pCmd->Size);
+        EEPROM_ReadBuffer(offset, Reply.Data.Data, pCmd->Size);
     SendReply(&Reply, pCmd->Size + 8);
 }
 
-static void CMD_051D(const uint8_t *pBuffer) {
-    const CMD_051D_t *pCmd = (const CMD_051D_t *) pBuffer;
-    REPLY_051D_t Reply;
-#ifdef ENABLE_BLOCK
-    bool bIsLocked;
-#endif
-    if (pCmd->Timestamp != Timestamp)
+// The DMA frame length is authoritative: extended clients may send a fixed
+// inner Header.Size. UART_DMA_Buffer holds at most 248 payload bytes.
+static __attribute__((noinline)) void CMD_051D(const uint8_t *pBuffer) {
+    const CMD_051D_t *pCmd = (const CMD_051D_t *)pBuffer;
+    const uint8_t *data = pCmd->Data;
+    unsigned left = pCmd->Size;
+    uint32_t offset = pCmd->Offset;
+    if (uartFrameSize != sizeof(*pCmd) + left || pCmd->Timestamp != Timestamp)
         return;
 
-    gSerialConfigCountDown_500ms = 12; // 6 sec
+#if ENABLE_CHINESE_FULL == 4
+    if (pCmd->Header.ID == 0x0538) {
+        if (left <= 2)
+            return;
+        offset = (offset << 16) | data[0] | ((unsigned)data[1] << 8);
+        data += 2;
+        left -= 2;
+    }
+#endif
+    if (!left || offset > UART_EEPROM_LIMIT - left)
+        return;
 
-
+    gSerialConfigCountDown_500ms = 12;
 #ifdef ENABLE_FMRADIO
     gFmRadioCountdown_500ms = fm_radio_countdown_500ms;
 #endif
-
-    Reply.Header.ID = 0x051E;
-    Reply.Header.Size = sizeof(Reply.Data);
-    Reply.Data.Offset = pCmd->Offset;
+    REPLY_051D_t Reply = {{0x051E, sizeof(Reply.Data)}, {pCmd->Offset}};
 #ifdef ENABLE_BLOCK
-
-    bIsLocked = bHasCustomAesKey ? gIsLocked : bHasCustomAesKey;
+    if (!(bHasCustomAesKey && gIsLocked)) {
 #endif
+        // End each transfer at an 8-byte boundary, including unaligned writes.
+        while (left) {
+            unsigned n = 8 - (offset & 7);
+            if (n > left)
+                n = left;
 #ifdef ENABLE_BLOCK
-
-    if (!bIsLocked) {
+            if (!(offset >= 0x0F30 && offset < 0x0F40 && gIsLocked) &&
+                (offset < 0x0E98 || offset >= 0x0EA0 || !bIsInLockScreen || pCmd->bAllowPassword))
 #endif
-
-
-    for (unsigned int i = 0; i < (pCmd->Size / 8); i++) {
-        const uint16_t Offset = pCmd->Offset + (i * 8U);
+                EEPROM_WriteBuffer(offset, data, n);
+            data += n;
+            offset += n;
+            left -= n;
+        }
+        SETTINGS_InitEEPROM();
 #ifdef ENABLE_BLOCK
-
-        if (Offset >= 0x0F30 && Offset < 0x0F40)
-            if (!gIsLocked)
-#endif
-
-#ifdef ENABLE_BLOCK
-
-        if ((Offset < 0x0E98 || Offset >= 0x0EA0) || !bIsInLockScreen || pCmd->bAllowPassword)
-#endif
-
-        EEPROM_WriteBuffer(Offset, &pCmd->Data[i * 8U], 8);
-
-    }
-
-
-    SETTINGS_InitEEPROM();
-#ifdef ENABLE_BLOCK
-
     }
 #endif
-
     SendReply(&Reply, sizeof(Reply));
 }
 
@@ -490,7 +501,7 @@ static void CMD_0602_WriteBK4819Reg(const uint8_t *pBuffer)
 }
 #endif
 
-bool UART_IsCommandAvailable(void) {
+__attribute__((noinline)) bool UART_IsCommandAvailable(void) {
     uint16_t Index;
     uint16_t TailIndex;
     uint16_t Size;
@@ -542,21 +553,13 @@ bool UART_IsCommandAvailable(void) {
         return false;
     }
 
-    if (TailIndex < Index) {
-        const uint16_t ChunkSize = sizeof(UART_DMA_Buffer) - Index;
-        memcpy(UART_Command.Buffer, UART_DMA_Buffer + Index, ChunkSize);
-        memcpy(UART_Command.Buffer + ChunkSize, UART_DMA_Buffer, TailIndex);
-    } else
-        memcpy(UART_Command.Buffer, UART_DMA_Buffer + Index, TailIndex - Index);
-
-    TailIndex = DMA_INDEX(TailIndex, 2);
-    if (TailIndex < gUART_WriteIndex) {
-        memset(UART_DMA_Buffer + gUART_WriteIndex, 0, sizeof(UART_DMA_Buffer) - gUART_WriteIndex);
-        memset(UART_DMA_Buffer, 0, TailIndex);
-    } else
-        memset(UART_DMA_Buffer + gUART_WriteIndex, 0, TailIndex - gUART_WriteIndex);
-
-    gUART_WriteIndex = TailIndex;
+    // The DMA ring wraps independently of the packet. Copy payload and CRC
+    // before clearing exactly this frame, leaving queued frames intact.
+    for (unsigned i = 0; i < Size + 2u; ++i)
+        UART_Command.Buffer[i] = UART_DMA_Buffer[DMA_INDEX(Index, i)];
+    for (unsigned i = 0; i < Size + 8u; ++i)
+        UART_DMA_Buffer[DMA_INDEX(gUART_WriteIndex, i)] = 0;
+    gUART_WriteIndex = DMA_INDEX(TailIndex, 2);
 
     if (UART_Command.Header.ID == 0x0514)
         bIsEncrypted = false;
@@ -571,83 +574,9 @@ bool UART_IsCommandAvailable(void) {
     }
 
     CRC = UART_Command.Buffer[Size] | (UART_Command.Buffer[Size + 1] << 8);
-//    char b[2]="3K";
-//     uint8_t tmp[Size];
-//    for (int i = 0; i < Size; i++) {
-//        tmp[i]=UART_Command.Buffer[i];
-//    }
-    bool judge = (CRC_Calculate1(UART_Command.Buffer, Size) != CRC) ? false : true;
-
-    return judge;
+    uartFrameSize = Size;
+    return CRC_Calculate1(UART_Command.Buffer, Size) == CRC;
 }
-
-#if ENABLE_CHINESE_FULL == 4
-//
-//static void CMD_052B(const uint8_t *pBuffer)//read
-//{
-//    const CMD_052B_t *pCmd = (const CMD_052B_t *) pBuffer;
-//    REPLY_051B_t Reply;
-//
-//
-//    if (pCmd->Timestamp != Timestamp)
-//        return;
-//
-//    gSerialConfigCountDown_500ms = 12; // 6 sec
-//
-//#ifdef ENABLE_FMRADIO
-//    gFmRadioCountdown_500ms = fm_radio_countdown_500ms;
-//#endif
-//
-////    memset(&Reply, 0, sizeof(Reply));
-//    Reply.Header.ID = 0x051C;
-//    Reply.Header.Size = pCmd->Size + 4;
-//    Reply.Data.Offset = pCmd->Offset;
-//
-//    Reply.Data.Size = pCmd->Size;
-//
-//
-//        EEPROM_ReadBuffer(((pCmd->Offset) << 16) + ((pCmd->ADD[1]) << 8) + (pCmd->ADD[0]), Reply.Data.Data, pCmd->Size);
-//
-//    SendReply(&Reply, pCmd->Size + 8);
-//}
-
-static void CMD_0538(const uint8_t *pBuffer)//write
-{
-    const CMD_051D_t *pCmd = (const CMD_051D_t *) pBuffer;
-    REPLY_051D_t Reply;
-    if (pCmd->Timestamp != Timestamp)
-        return;
-    gSerialConfigCountDown_500ms = 12; // 6 sec
-#ifdef ENABLE_FMRADIO
-    gFmRadioCountdown_500ms = fm_radio_countdown_500ms;
-#endif
-    Reply.Header.ID = 0x051E;
-    Reply.Header.Size = sizeof(Reply.Data);
-    Reply.Data.Offset = pCmd->Offset;
-    int add=((pCmd->Size) - 2)%8;
-
-
-
-        for ( int i = 0; i < ((pCmd->Size) - 2) / 8+(add==0?0:1); i++) {
-            const uint32_t Offset = ((pCmd->Offset) << 16) + ((pCmd->Data[1]) << 8) + (pCmd->Data[0]) + (i * 8U);
-//#ifdef ENABLE_DOPPLER
-//            if(Offset>=0x90000)
-//                {
-//                memcpy(time,pCmd->Data[i * 8U + 2],6);
-//                RTC_Set(time);
-//                continue;
-//                }
-//#endif
-                if(add&&i==((pCmd->Size) - 2) / 8+(add==0?0:1)-1)
-                    EEPROM_WriteBuffer(Offset, &pCmd->Data[i * 8U + 2], add);
-                else
-                    EEPROM_WriteBuffer(Offset, &pCmd->Data[i * 8U + 2], 8);
-        }
-            SETTINGS_InitEEPROM();
-
-    SendReply(&Reply, sizeof(Reply));
-}
-#endif
 
 #ifdef ENABLE_DOCK
 static void CMD_0801(const uint8_t *pBuffer)
@@ -670,9 +599,6 @@ void UART_HandleCommand(void) {
         case 0x052B://read
             CMD_051B(UART_Command.Buffer);
             break;
-        case 0x0538://write
-            CMD_0538(UART_Command.Buffer);
-            break;
 #endif
 #ifdef ENABLE_DOCK
         case 0x0801:
@@ -688,6 +614,9 @@ void UART_HandleCommand(void) {
             CMD_051B(UART_Command.Buffer);
             break;
 
+#if ENABLE_CHINESE_FULL == 4
+        case 0x0538:
+#endif
         case 0x051D:
             CMD_051D(UART_Command.Buffer);
             break;
