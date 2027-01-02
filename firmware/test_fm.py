@@ -337,5 +337,32 @@ assert get('gReducedService') == 1 and get('gFmRadioMode') == 0 and get('gEnable
 assert names.index('AUDIO_AudioPathOff') < names.index('BK1080_Init') < names.index('BK4819_Sleep') < names.index('ST7565_ShutDown') < names.index('FM_SleepHaltLoop'), names
 print('T2 deep sleep (Mode A/B, shutdown order, halt) PASS')
 
+# --- UI_DisplayFM smoke test (off / Mode A / Mode B / save prompt) ---
+for name in ['ST7565_BlitFullScreen', 'EEPROM_ReadBuffer']:
+    if name in syms:
+        a = syms[name]
+        u.hook_add(UC_HOOK_CODE, stub, name, a, a)
+
+if 'UI_DisplayFM' in syms and 'gFrameBuffer' in syms:
+    fb = syms['gFrameBuffer']
+    for deep, minutes, ask_save in [(0, 0, 0), (0, 15, 0), (1, 120, 0), (0, 30, 1)]:
+        start()
+        put('gFmSleepDeep', deep)
+        put('gFmSleepMinutes', minutes)
+        put('gAskToSave', ask_save)
+        calls.clear()
+        call('UI_DisplayFM')
+        assert any(c[0] == 'ST7565_BlitFullScreen' for c in calls), 'UI_DisplayFM did not blit'
+        hdr = bytes(u.mem_read(fb, 128))
+        div = bytes(u.mem_read(fb + 128, 128))
+        dial = bytes(u.mem_read(fb + 4 * 128, 128))
+        assert hdr[1] == 0x7E and hdr[17] == 0x7E, 'missing [FM] pill'
+        assert all(b == 0x01 for b in div), 'missing header divider'
+        if not ask_save:
+            assert any(b & 0x20 for b in dial[4:124]), 'missing analog dial baseline'
+        if deep and minutes:
+            assert hdr[126] == 0x7E, 'missing Mode B SLEEP pill'
+    print('UI_DisplayFM (off, Mode A, Mode B, SAVE prompt) PASS')
+
 print('T1.2 regression tests PASS')
 print(len(image), len(packed), hashlib.sha256(packed).hexdigest())
