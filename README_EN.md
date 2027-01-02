@@ -30,8 +30,8 @@ Enter **FM radio mode**, stop scanning, exit frequency input, and unlock the key
 
 | Action | Trigger | Behavior | Display | Beep |
 | --- | --- | --- | --- | --- |
-| **Cycle sleep duration** | Hold **`8`** (~400 ms) | `15 → 30 → 60 → 90 → 120 min → OFF` | `FM  120m` (default) | Confirm tone |
-| **Toggle end-of-timer mode** | While armed, hold **`9`** (~400 ms) | Switch between **Mode A (Standby)** and **Mode B (Deep Sleep)** | `FM  120m` ↔ `SL  120m` | Single (A) / Double (B) |
+| **Cycle sleep duration** | Hold **`8`** (~400 ms) | `15 → 30 → 60 → 90 → 120 min → OFF` | `STBY 120m` (default) | Confirm tone |
+| **Toggle end-of-timer mode** | While armed, hold **`9`** (~400 ms) | Switch between **Mode A (Standby)** and **Mode B (Deep Sleep)** | `STBY 120m` ↔ `SLEEP 120m` | Single (A) / Double (B) |
 | **Normal digit entry** | Short-press **`8`** / **`9`** | Enters digits normally (e.g. `088.1`, `099.5`, `108.0`) | Frequency input | Normal beep |
 | **Function combos** | **`F + 8`** / **`F + 9`** (tap or hold) | Ignored by the sleep timer and mode toggle | — | Error beep |
 
@@ -47,7 +47,7 @@ Enter **FM radio mode**, stop scanning, exit frequency input, and unlock the key
 
 | Feature | Mode A (Default — Standby) | Mode B (T2.0 — Deep Sleep) |
 | --- | --- | --- |
-| **Header display** | `FM  120m` | `SL  120m` |
+| **Header display** | `STBY 120m` | `SLEEP 120m` (inverted pill) |
 | **FM / BK1080** | Muted & powered down | Muted & powered down |
 | **Audio PA** | Disabled | Disabled (with 10 ms settle delay) |
 | **BK4819** | Restored to RX standby | Registers quiesced + `BK4819_Sleep()` |

@@ -222,9 +222,46 @@ def test_uart_dma_wrap():
     assert u.reg_read(UC_ARM_REG_R0) == 0, '0-byte frame must not replay stale command'
     print('UART DMA wraparound PASS')
 
+def test_eeprom_write_skip_delay():
+    # Unchanged blocks must skip both I2C_WriteBuffer and the 10 ms page-write delay.
+    ev = []
+    sample = bytearray(b'\x11\x22\x33\x44\x55\x66\x77\x88')
+    def eep_read(cpu, addr, size, _):
+        dst, n = cpu.reg_read(UC_ARM_REG_R1), cpu.reg_read(UC_ARM_REG_R2)
+        cpu.mem_write(dst, bytes(sample[:n]))
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+    def log_call(cpu, addr, size, name):
+        ev.append((name, cpu.reg_read(UC_ARM_REG_R0)))
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    hooks = [
+        u.hook_add(UC_HOOK_CODE, eep_read, None, syms['EEPROM_ReadBuffer'], syms['EEPROM_ReadBuffer']),
+    ]
+    for name in ('I2C_Start', 'I2C_Write', 'I2C_WriteBuffer', 'I2C_Stop', 'SYSTEM_DelayMs'):
+        if name in syms:
+            a = syms[name]
+            hooks.append(u.hook_add(UC_HOOK_CODE, log_call, name, a, a))
+
+    buf = 0x20003800
+    u.mem_write(buf, bytes(sample))
+    ev.clear()
+    call('EEPROM_WriteBuffer', 0x0E40, buf, 8)
+    assert not any(n in ('I2C_WriteBuffer', 'SYSTEM_DelayMs') for n, _ in ev), ev
+
+    u.mem_write(buf, b'\xAA\x22\x33\x44\x55\x66\x77\x88')
+    ev.clear()
+    call('EEPROM_WriteBuffer', 0x0E40, buf, 8)
+    assert any(n == 'I2C_WriteBuffer' for n, _ in ev), ev
+    assert ('SYSTEM_DelayMs', 10) in ev, ev
+
+    for h in hooks:
+        u.hook_del(h)
+    print('EEPROM write skip-delay PASS')
+
 test_uart_writes()
 test_uart_reads()
 test_uart_dma_wrap()
+test_eeprom_write_skip_delay()
 
 def key_hold(k):
     for a, b in [(1, 0), (1, 1), (0, 1)]:

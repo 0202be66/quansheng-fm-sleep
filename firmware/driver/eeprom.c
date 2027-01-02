@@ -135,8 +135,8 @@ void EEPROM_WriteBuffer(uint32_t Address, const void *pBuffer, uint8_t WRITE_SIZ
         I2C_Write((Address) & 0xFF);
         I2C_WriteBuffer(pBuffer, WRITE_SIZE);
         I2C_Stop();
+        SYSTEM_DelayMs(10);
     }
-    SYSTEM_DelayMs(10);
 
 }
 

@@ -12,7 +12,7 @@
 - 加固 `CMD_051B` / `0x052B` 读取路径：先校验帧长（`12` / `14` B），再校验 `Size` 位于 `1..128` 与 EEPROM 地址上限，消除 128 B 栈溢出与 0 字节 I2C 越界读风险。
 - `CMD_051D` 改用 `uartFrameSize < sizeof(*pCmd) + left` 拒绝截断帧的同时兼容带尾部填充字节的写频软件（CPS）。
 - 移除 `CMD_051B`/`CMD_051D` 的 `noinline` 以恢复 LTO 公共代码合并（改在 `UART_HandleCommand` 标记 `noinline` 供仿真测试真实分发）。
-- 修复 `UART_Command` 结构体 32 位对齐问题。
+- `EEPROM_WriteBuffer()` 将 `SYSTEM_DelayMs(10)` 移入实际写入分支：内容未变化时跳过 10 ms 等待（128 B 写频包最高减少 160 ms 阻塞），同时保持 `EEPROM_ReadBuffer()` 原有中断行为避免长时间屏蔽 SysTick。
 
 ### FM 预设保护
 - 自动搜台先把结果暂存到 RAM（`40 B` 静态 `.bss`）。中途取消或未搜到电台时保留原有预设；搜完整个频段且有结果或搜满 20 台时替换整组预设，未填满的位置清空。
@@ -24,8 +24,8 @@
 
 | 构建目标 | Flash 占用 / 上限 | 剩余 | 打包大小 | 本地刷机包 SHA-256 |
 | --- | ---: | ---: | ---: | --- |
-| K5 · `LOSEHU133` | 60,748 / 61,440 B | **692 B** | 60,766 B | `754ddd094ea5f8a91c885c87dbdc58f3e3ed89aa834a3e48e9f22e4c2ae7522b` |
-| K6 · `LOSEHU133H` | 60,920 / 61,440 B | **520 B** | 60,938 B | `165747b648c9463fe13a5f797add1181e633ee316b729c8b82f409e5bd2d347c` |
+| K5 · `LOSEHU133` | 60,748 / 61,440 B | **692 B** | 60,766 B | `ab6ba94710238048860da60f97fcc6e3e0b7c368a596fd5ee04a5721b72392d3` |
+| K6 · `LOSEHU133H` | 60,920 / 61,440 B | **520 B** | 60,938 B | `756ed2c7ec2afb4e177ae69e2fb4f2db721fa6d76e53ecf118e8f5afc82fbc6f` |
 
 ---
 
