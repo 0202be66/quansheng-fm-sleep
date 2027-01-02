@@ -1,0 +1,64 @@
+name: Publish T2.1-test2
+on:
+  push:
+    branches: [release/T2.1-test2]
+    paths: ['.github/workflows/publish-t21-test2.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 08f1e946040151ca01e577d8c6ddaa37fa72ca25
+          persist-credentials: false
+      # GCC 14.2 overflows K5 Flash. Match the locally tested xPack release.
+      - name: Install xPack Arm GCC 13.3.1
+        run: |
+          archive=xpack-arm-none-eabi-gcc-13.3.1-1.1-linux-x64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v13.3.1-1.1/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "006c89337eced277fdf4c1c3bf3aebe55c85e8d52cba8d412009717fb781b959  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/arm-gcc"
+          tar -xzf "$RUNNER_TEMP/$archive" --strip-components=1 -C "$RUNNER_TEMP/arm-gcc"
+          echo "$RUNNER_TEMP/arm-gcc/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build and run ARM Unicorn regression tests (K5 and K6)
+        run: |
+          arm-none-eabi-gcc --version
+          python build.py both
+          sha256sum dist/*.bin
+
+      - name: Verify and publish matching binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          cat > SHA256SUMS <<'EOF'
+          0af88539b5eb337262fec143f61926f9d94c2902f45d12965595336b07e620b6  K5-133-FM-Sleep-T2.1.bin
+          39fc9af0e74e539fe0e13221649d4ac10f0c1842ebc281136d007b9c3ad384c5  K6-133H-FM-Sleep-T2.1.bin
+          EOF
+          sha256sum -c SHA256SUMS
+          cat > notes.md <<'EOF'
+          **测试版，刷机前请备份信道、配置和校准数据。请按硬件和 EEPROM 容量选包。**
+          - K5-133 适用于项目支持的原装 8 KB EEPROM K5。
+          - K6-133H 仅用于已确认兼容 LOSEHU133H 的扩容 K6。两包不可混刷。
+
+          新增滑动刻度盘。自动搜台取消或无结果时保留预设。搜完有结果或搜满 20 台会替换整组预设。修复信道误保存与删除目标切换问题。
+          双机型编译和 ARM 仿真通过。收到一次刷入成功反馈，尚未完成双机实测。请用 SHA256SUMS 核对下载文件。
+          [完整更新记录](https://github.com/0202be66/quansheng-fm-sleep/blob/08f1e946040151ca01e577d8c6ddaa37fa72ca25/CHANGELOG.md)
+          EOF
+          gh release create T2.1-test2 --target 08f1e946040151ca01e577d8c6ddaa37fa72ca25 --prerelease --title 'T2.1-test2 · FM 预设保护与滑动刻度盘' --notes-file notes.md K5-133-FM-Sleep-T2.1.bin K6-133H-FM-Sleep-T2.1.bin SHA256SUMS
+          gh release view T2.1-test2 --json url,isPrerelease,assets
+          gh release download T2.1-test2 --dir verify
+          cd verify
+          sha256sum -c ../SHA256SUMS
