@@ -42,6 +42,7 @@ static void DrawDial(uint16_t freq)
 {
     // One pixel per 100 kHz. Do not draw ticks outside the FM band.
     uint8_t *dial = gFrameBuffer[4];
+    memset(dial + 4, 0x40, 121);
     for (int i = 0; i <= 88; ++i) {
         int f = 640 + i * 5;
         int x = 64 + f - freq;
@@ -54,8 +55,6 @@ static void DrawDial(uint16_t freq)
             GUI_DisplaySmallest(label, x - (f >= 1000 ? 5 : 3), 41, false, true);
         }
     }
-    for (int x = 4; x <= 124; ++x)
-        dial[x] |= 0x40;
     dial[62] |= 1;
     dial[63] |= 3;
     dial[64] = 0xFF;
@@ -65,7 +64,7 @@ static void DrawDial(uint16_t freq)
 
 void UI_DisplayFM(void)
 {
-    char String[16] = {0};
+    char String[16];
     char *pPrintStr = String;
 
     UI_DisplayClear();
@@ -86,7 +85,6 @@ void UI_DisplayFM(void)
     memset(gFrameBuffer[1], 0x01, 128);
 
     // Bottom status text prepared once for both normal and prompt screens
-    memset(String, 0, sizeof(String));
     if (gFM_ScanState == FM_SCAN_OFF) {
         if (gEeprom.FM_IsMrMode) {
             sprintf(String, "MR %02u", gEeprom.FM_SelectedChannel + 1);
@@ -122,14 +120,10 @@ void UI_DisplayFM(void)
             pPrintStr = "MR";
         UI_PrintStringSmall(pPrintStr, 0, 127, 2);
 
-        memset(String, 0, sizeof(String));
-        if (gAskToSave || (gEeprom.FM_IsMrMode && gInputBoxIndex > 0))
-            UI_GenerateChannelString(String, gFM_ChannelPosition);
-        else
-            sprintf(String, "CH-%02u", gEeprom.FM_SelectedChannel + 1);
+        String[5] = 0; // Partial CH-xx input is written without a terminator.
+        UI_GenerateChannelString(String, gAskToDelete ? gEeprom.FM_SelectedChannel : gFM_ChannelPosition);
         UI_PrintStringSmall(String, 0, 127, 4);
     } else {
-        memset(String, 0, sizeof(String));
         if (gInputBoxIndex == 0) {
             sprintf(String, "%3d.%d", gEeprom.FM_FrequencyPlaying / 10, gEeprom.FM_FrequencyPlaying % 10);
         } else {

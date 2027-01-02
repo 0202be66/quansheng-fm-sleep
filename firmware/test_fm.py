@@ -389,5 +389,98 @@ def check_fm_display():
 
 check_fm_display()
 
+# FM destructive operations: exercise actual key dispatch with peripheral I/O stubbed.
+for name in ('EEPROM_WriteBuffer', 'AUDIO_AudioPathOn'):
+    a = syms[name]
+    u.hook_add(UC_HOOK_CODE, stub, name, a, a)
+
+def tuner_read(u, addr, size, _):
+    # Zero deviation, SNR 7 and RSSI 16 when a station is present.
+    u.reg_write(UC_ARM_REG_R0, (7 if u.reg_read(UC_ARM_REG_R0) == 7 else 16) if station else 0)
+    u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+
+a = syms['BK1080_ReadRegister']
+u.hook_add(UC_HOOK_CODE, tuner_read, None, a, a)
+channels = syms['gFM_Channels']
+original = struct.pack('<20H', *range(900, 920))
+fm = syms['gEeprom'] + 10
+
+def preset_setup(mr=False):
+    start()
+    put('gRequestSaveFM', 0)
+    put('gFM_ChannelPosition', 0)
+    u.mem_write(channels, original)
+    u.mem_write(fm, struct.pack('<HBBHHH', 985, 0, mr, 900 if mr else 985, 640, 1080))
+
+def unchanged():
+    return u.mem_read(channels, 40) == original and not get('gRequestSaveFM') and not any(
+        c[0] == 'EEPROM_WriteBuffer' for c in calls)
+
+station = False
+preset_setup()
+key_hold(14)
+assert get('gFM_AutoScan') and unchanged(), 'auto scan erased presets on start'
+key_tap(13)
+assert unchanged() and not get('gFM_AutoScan'), 'cancel lost presets'
+
+for digits in [(1,), (0, 0), (2, 1), (9, 9)]:
+    preset_setup()
+    key_tap(10)
+    for digit in digits:
+        key_tap(digit)
+    key_tap(10)
+    assert unchanged(), ('saved stale channel', digits)
+
+preset_setup(True)
+key_tap(10)
+for key in (11, 12):
+    key_hold(key)
+    assert u.mem_read(fm + 2, 1) == b'\x00' and unchanged(), 'delete target moved'
+key_tap(10)
+assert u.mem_read(channels, 40) == b'\xff' * 2 + original[2:] and get('gRequestSaveFM')
+
+for mr in (False, True):
+    preset_setup(mr)
+    key_tap(10)
+    key_hold(14)
+    assert not get('gFM_ScanState') and unchanged(), 'scan during confirmation'
+
+preset_setup()
+for key in (10, 2, 0, 10):
+    key_tap(key)
+assert u.mem_read(channels, 40) == original[:38] + struct.pack('<H', 985) and get('gRequestSaveFM')
+
+for station in (False, True):
+    preset_setup()
+    key_hold(14)
+    u.mem_write(fm + 4, struct.pack('<H', 1080))
+    call('FM_Play')
+    assert not get('gFM_ScanState') and not get('gFM_AutoScan')
+    if station:
+        assert u.mem_read(channels, 40) == struct.pack('<H', 1080) + b'\xff' * 38
+        assert any(c[0] == 'EEPROM_WriteBuffer' for c in calls)
+    else:
+        assert unchanged(), 'empty scan lost presets'
+# Partial auto scans must not overwrite the channel bank, even after a hit.
+station = True
+preset_setup(True)
+key_hold(14)
+call('FM_Play')
+assert get('gFM_ChannelPosition') == 1 and unchanged()
+key_tap(13)
+assert unchanged() and u.mem_read(fm + 4, 2) == struct.pack('<H', 900)
+
+preset_setup()
+key_hold(14)
+for i in range(20):
+    u.mem_write(fm + 4, struct.pack('<H', 640 + 10 * i))
+    call('FM_Play')
+    if i < 19:
+        assert unchanged() and get('gFM_AutoScan')
+assert not get('gFM_ScanState') and not get('gFM_AutoScan')
+assert u.mem_read(channels, 40) == struct.pack('<20H', *range(640, 840, 10))
+assert [c[1] for c in calls if c[0] == 'EEPROM_WriteBuffer'] == [0xE88, *range(0xE40, 0xE68, 8)]
+print('FM preset protection PASS')
+
 print('T1.2 regression tests PASS')
 print(len(image), len(packed), hashlib.sha256(packed).hexdigest())

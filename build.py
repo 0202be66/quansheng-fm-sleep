@@ -10,6 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 VERSION = "T2.1"
 FLASH_LIMIT = 60 * 1024  # 61440 bytes (0xF000)
+FLASH_RESERVE = 512  # Minimum unused Flash in the raw image, before packing.
 
 
 def make_env():
@@ -62,6 +63,8 @@ def build(model, env):
     fw_bin = (ROOT / "firmware/firmware.bin").read_bytes()
     if len(fw_bin) > FLASH_LIMIT:
         raise SystemExit(f"{model} firmware.bin exceeds {FLASH_LIMIT} bytes: {len(fw_bin)}")
+    if FLASH_LIMIT - len(fw_bin) < FLASH_RESERVE:
+        raise SystemExit(f"{model} only {FLASH_LIMIT - len(fw_bin)} B free, need {FLASH_RESERVE} B reserve")
     if len(fw_bin) < 0x2000:
         raise SystemExit(f"{model} firmware.bin unexpectedly small: {len(fw_bin)}")
 

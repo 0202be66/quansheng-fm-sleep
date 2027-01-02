@@ -472,7 +472,6 @@ static void ACTION_Scan_FM(bool bRestart)
     if (bRestart) {
         gFM_AutoScan        = true;
         gFM_ChannelPosition = 0;
-        FM_EraseChannels();
         freq           = gEeprom.FM_LowerLimit;
     } else {
         gFM_AutoScan        = false;
